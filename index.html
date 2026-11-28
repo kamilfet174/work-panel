@@ -4,21 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Распределение сотрудников</title>
-     <script src="https://jsdelivr.net"></script>
+    <script src="https://jsdelivr.net"></script>
     <script>if (!window.supabase) document.write('<script src="https://unpkg.com"><\/script>');</script>
     <style>
         * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         body { margin: 0; padding: 20px; background: #f8fafc; color: #1e293b; }
-        
-        /* Окно входа */
         #authOverlay { position: fixed; inset: 0; background: #0f172a; display: flex; justify-content: center; align-items: center; z-index: 9999; }
         .auth-box { background: #fff; padding: 30px; border-radius: 12px; width: 90%; max-width: 360px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
         .auth-box h2 { margin-top: 0; }
         .auth-box input { width: 100%; padding: 11px; margin-bottom: 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 16px; text-align: center; }
         .auth-box button { width: 100%; padding: 11px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-size: 15px; font-weight: 600; cursor: pointer; }
         .auth-error { color: #dc2626; font-size: 13px; margin-bottom: 10px; display: none; }
-
-        /* Верхняя панель и вкладки */
         .top-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px; background: #fff; padding: 15px 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; }
         .operator-panel input { padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
         .btn-danger { background: #ef4444; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; }
@@ -27,9 +23,7 @@
         .tab-btn { padding: 10px 18px; border: none; background: #e2e8f0; color: #475569; border-radius: 8px; cursor: pointer; font-weight: 600; }
         .tab-btn.active { background: #2563eb; color: #fff; }
         .tab-btn.tab-blacklist.active { background: #dc2626; color: #fff; }
-
-        /* Блоки и квадраты */
-        .block-stats { background: #fff; padding: 12px 18px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; border-left: 4px solid #2563eb; }
+                .block-stats { background: #fff; padding: 12px 18px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; border-left: 4px solid #2563eb; }
         .block-content { display: none; }
         .block-content.active { display: block; }
         .groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -45,8 +39,6 @@
         .presort-sub { font-size: 12px; color: #64748b; font-weight: normal; margin-top: 4px; }
         .has-workers { background-color: #dbeafe !important; border-color: #3b82f6 !important; }
         .full-workers { background-color: #dcfce7 !important; border-color: #22c55e !important; }
-
-        /* ЧС и модальное окно */
         .blacklist-card { background: #fff; padding: 20px; border-radius: 10px; overflow-x: auto; }
         .bl-form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid #e2e8f0; }
         .bl-form input { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
@@ -79,7 +71,7 @@
     <div class="auth-box">
         <h2>Вход для сотрудников</h2>
         <p style="font-size: 13px; color: #64748b; margin-bottom: 20px;">Введите общий пароль доступа</p>
-        <div id="authError" class="auth-error">Неверный пароль!</div>
+        <div id="authError" class="auth-error"></div>
         <input type="password" inputmode="numeric" id="sitePasswordInput" placeholder="Пароль доступа..." onkeypress="if(event.key==='Enter') handleSiteLogin()">
         <button onclick="handleSiteLogin()" id="loginBtn">Войти</button>
     </div>
@@ -145,10 +137,8 @@
     </div>
 </div>
 <script>
-     // 1. ВАШИ КЛЮЧИ ИЗ SUPABASE:
     const SUPABASE_URL = 'https://supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_U9KT5xOgSW-rmoOeQlnmPQ_snug2APT';
-
     const SHARED_AUTH_EMAIL = 'staff@sklad.local';
     const MAX_WORKERS = 10;
     const ADMIN_IDS = ['1131523', '123063', '299861'];
@@ -166,27 +156,7 @@
 
     let supabaseClient = null;
     try {
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    } catch (e) {
-        alert('Библиотека Supabase не загрузилась. Проверьте интернет или VPN: ' + e.message);
-    }
-
-    let workersData = {};
-
-    // Создаём поле ID и контейнер блоков динамически
-    const opInput = document.createElement('input');
-    opInput.type = 'text'; opInput.inputMode = 'numeric'; opInput.id = 'operatorIdInput'; opInput.placeholder = 'Только цифры...';
-    opInput.oninput = function() { onlyDigits(this); };
-    opInput.onkeypress = function(e) { if (e.key === 'Enter') confirmOperatorId(); };
-    document.getElementById('opInputHolder').appendChild(opInput);
-
-    const container = document.createElement('div');
-    container.id = 'blocks-container';
-    document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
-
-    let supabaseClient = null;
-    try {
-        if (window.supabase && SUPABASE_URL.startsWith('http')) {
+        if (window.supabase) {
             supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
         }
     } catch (e) { console.error(e); }
@@ -202,12 +172,7 @@
     document.getElementById('blDateInput').valueAsDate = new Date();
 
     async function checkAuth() {
-        if (!supabaseClient) {
-            const err = document.getElementById('authError');
-            err.textContent = 'Ошибка: вставьте SUPABASE_URL и SUPABASE_ANON_KEY в код!';
-            err.style.display = 'block';
-            return;
-        }
+        if (!supabaseClient) return;
         try {
             const { data: { session } } = await supabaseClient.auth.getSession();
             if (session) {
@@ -218,25 +183,35 @@
         } catch (e) { console.error(e); }
     }
 
-       async function handleSiteLogin() {
-        if (!supabaseClient) { alert('Нет подключения к Supabase!'); return; }
+    async function handleSiteLogin() {
         const password = document.getElementById('sitePasswordInput').value.trim();
         const errBox = document.getElementById('authError');
         const btn = document.getElementById('loginBtn');
         errBox.style.display = 'none';
 
-        if (!password) { errBox.textContent = 'Введите пароль!'; errBox.style.display = 'block'; return; }
+        if (!supabaseClient) {
+            errBox.textContent = 'Библиотека базы не загрузилась. Обновите страницу или отключите VPN.';
+            errBox.style.display = 'block';
+            return;
+        }
+        if (!password) {
+            errBox.textContent = 'Введите пароль!';
+            errBox.style.display = 'block';
+            return;
+        }
 
-        btn.disabled = true; btn.textContent = 'Проверка...';
+        btn.disabled = true;
+        btn.textContent = 'Проверка...';
         try {
             const { data, error } = await supabaseClient.auth.signInWithPassword({
                 email: SHARED_AUTH_EMAIL,
                 password: password
             });
-            btn.disabled = false; btn.textContent = 'Войти';
+            btn.disabled = false;
+            btn.textContent = 'Войти';
 
             if (error) {
-                errBox.textContent = 'Ошибка Supabase: ' + error.message;
+                errBox.textContent = 'Ошибка входа: ' + error.message;
                 errBox.style.display = 'block';
             } else if (data && data.session) {
                 document.getElementById('authOverlay').style.display = 'none';
@@ -244,8 +219,9 @@
                 subscribeToRealtime();
             }
         } catch (e) {
-            btn.disabled = false; btn.textContent = 'Войти';
-            errBox.textContent = 'Сбой сети: ' + e.message;
+            btn.disabled = false;
+            btn.textContent = 'Войти';
+            errBox.textContent = 'Ошибка сети: ' + e.message;
             errBox.style.display = 'block';
         }
     }
