@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Распределение сотрудников</title>
+    <!-- Подключаем библиотеку Supabase -->
+    <script src="https://jsdelivr.net"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+
+        /* Экран авторизации (вход по паролю) */
+        #authOverlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #0f172a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        .auth-box {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 380px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        .auth-box h2 { margin-top: 0; color: #0f172a; }
+        .auth-box input {
+            width: 100%;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        .auth-box button {
+            width: 100%;
+            padding: 11px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .auth-box button:hover { background: #1d4ed8; }
+        .auth-error { color: #dc2626; font-size: 13px; margin-bottom: 10px; display: none; }
+
+        /* Верхняя панель */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            background: white;
+            padding: 15px 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            margin-bottom: 20px;
+        }
+        .operator-panel input {
+            padding: 7px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        .btn-danger {
+            background: #ef4444;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-logout {
+            background: #e2e8f0;
+            color: #475569;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 13px;
+        }
+        .btn-logout:hover { background: #cbd5e1; }
+
+        /* Вкладки */
+        .tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+        .tab-btn {
+            padding: 10px 18px;
+            border: none;
+            background: #e2e8f0;
+            color: #475569;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        .tab-btn:hover { background: #cbd5e1; }
+        .tab-btn.active { background: #2563eb; color: white; }
+        .tab-btn.tab-blacklist.active { background: #dc2626; color: white; }
+
+        /* Статистика блока */
+        .block-stats {
+            background: white;
+            padding: 12px 18px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            font-weight: 600;
+            font-size: 15px;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-left: 4px solid #2563eb;
+        }
+
+        .block-content { display: none; }
+        .block-content.active { display: block; }
+
+        /* Сетка для Блока 1 */
+        .groups-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 16px;
+        }
+        .group-card {
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .group-title {
+            font-weight: 700;
+            font-size: 16px;
+            margin-bottom: 12px;
+            color: #0f172a;
+            border-bottom: 2px solid #f1f5f9;
+            padding-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .sort-total {
+            font-size: 13px;
+            font-weight: 600;
+            color: #2563eb;
+            background: #eff6ff;
+            padding: 2px 8px;
+            border-radius: 12px;
+        }
+        .squares-wrap {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+        .sort-square {
+            background: #f1f5f9;
+            border: 2px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px 6px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .sort-square:hover { border-color: #3b82f6; transform: translateY(-2px); }
+        .sq-num { font-weight: 700; font-size: 15px; }
+        .sq-count { font-size: 12px; color: #64748b; }
+
+        /* Сетка для Блоков 2-6 */
+        .presort-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 16px;
+        }
+        .presort-square {
+            background: white;
+            border: 2px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 20px 15px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-weight: 600;
+            font-size: 16px;
+        }
+        .presort-square:hover { border-color: #3b82f6; transform: translateY(-2px); }
+        .presort-sub { font-size: 12px; color: #64748b; font-weight: normal; margin-top: 4px; }
+
+        /* Цвета заполненности квадратов */
+        .has-workers { background-color: #dbeafe !important; border-color: #3b82f6 !important; }
+        .full-workers { background-color: #dcfce7 !important; border-color: #22c55e !important; }
+
+        /* Чёрный список */
+        .blacklist-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            overflow-x: auto;
+        }
+        .bl-form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .bl-form input {
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+        .bl-table { width: 100%; border-collapse: collapse; }
+        .bl-table th, .bl-table td { text-align: left; padding: 12px; border-bottom: 1px solid #e2e8f0; }
+        .bl-table th { background: #f8fafc; font-weight: 600; color: #475569; }
+        .bl-empty { text-align: center !important; color: #94a3b8; padding: 30px !important; }
+        .bl-archived { background-color: #f0fdf4; color: #64748b; }
+        .bl-status-badge { background: #dcfce7; color: #166534; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+        .admin-only-hint { font-size: 12px; color: #94a3b8; font-style: italic; }
+
+        /* Модальное окно */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.5);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .modal.open { display: flex; }
+        .modal-content {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 450px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .modal-header h3 { margin: 0; }
+        .close-btn { background: none; border: none; font-size: 24px; cursor: pointer; color: #64748b; }
+        .input-group { display: flex; gap: 8px; margin-bottom: 15px; }
+        .input-group input { flex: 1; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+        .btn-primary { background: #2563eb; color: white; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+        .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+        .workers-list { list-style: none; padding: 0; margin: 0; max-height: 250px; overflow-y: auto; }
+        .worker-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 8px 10px; background: #f8fafc; border-radius: 6px; margin-bottom: 6px;
+        }
+        .remove-worker {
+            background: #fee2e2; color: #dc2626; border: none; padding: 4px 10px;
+            border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600;
+        }
+.remove-worker:hover { background: #fecaca; }
+.bl-alert {
+display: none; background: #fef2f2; border: 1px solid #f87171; color: #991b1b;
+padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 13px; line-height: 1.4;
+}
+.bl-alert.show { display: block; }
+
+
+Вход для сотрудников
+Введите рабочий логин и пароль для доступа к базе
+Неверный логин или пароль
+
+
+Войти
+
+Ваш ID:
+Подтвердить
+Изменить
+✅ Подтверждён
+
+🟢 База подключена
+Выйти
+
+Блок 1 (0)
+Блок 2 (0)
+Блок 3 (0)
+Блок 4 (0)
+Блок 5 (0)
+Блок 6 (0)
+⛔ Чёрный список
+Чёрный список сотрудников
+
+
+
+
+Добавить в ЧС
+
+ID сотрудника	Дата	Причина	Кто добавил	Действие / Статус
+
+Квадрат
+×
+Убрать из ЧС и разрешить
+
+Добавить
+// ==========================================
+// ВСТАВЬТЕ ВАШИ КЛЮЧИ ИЗ SUPABASE СЮДА:
+// ==========================================
+const SUPABASE_URL = 'ВАШ_PROJECT_URL_ИЗ_SUPABASE';
+const SUPABASE_ANON_KEY = 'ВАШ_ANON_PUBLIC_KEY_ИЗ_SUPABASE';
+// ==========================================
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const MAX_WORKERS = 10;
+const ADMIN_IDS = ['1131523', '123063', '299861'];
+const ADMIN_PASSWORD = '780899';
+const container = document.getElementById('blocks-container');
+let workersData = {}; // Формат: { '101': [ { dbId: 1, id: '555', addedBy: '111', time: '14:20' } ] }
+let blacklistData = [];
+let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
+let isOperatorConfirmed = Boolean(currentOperatorId);
+let currentSquareId = null;
+function onlyDigits(inputElement) {
+inputElement.value = inputElement.value.replace(/\D/g, '');
+}
+function isAdmin() {
+return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId);
+}
+document.getElementById('blDateInput').valueAsDate = new Date();
+// --- АВТОРИЗАЦИЯ SUPABASE ---
+async function checkAuth() {
+const { data: { session } } = await supabaseClient.auth.getSession();
+if (session) {
+document.getElementById('authOverlay').style.display = 'none';
+await loadAllDataFromDB();
+subscribeToRealtime();
+} else {
+document.getElementById('authOverlay').style.display = 'flex';
+}
+}
+async function handleLogin() {
+const email = document.getElementById('loginEmail').value.trim();
+const password = document.getElementById('loginPassword').value;
+const errBox = document.getElementById('authError');
+const btn = document.getElementById('loginBtn');
+errBox.style.display = 'none';
+btn.disabled = true;
+btn.textContent = 'Вход...';
+const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+btn.disabled = false;
+btn.textContent = 'Войти';
+if (error) {
+errBox.textContent = 'Ошибка входа: проверьте логин и пароль';
+errBox.style.display = 'block';
+} else {
+checkAuth();
+}
+}
+async function handleLogout() {
+await supabaseClient.auth.signOut();
+location.reload();
+}
+// --- ЗАГРУЗКА И СИНХРОНИЗАЦИЯ БАЗЫ ---
+async function loadAllDataFromDB() {
+document.getElementById('syncStatus').textContent = '🟡 Загрузка...';
+// 1. Загружаем работников
+const { data: wRows, error: wErr } = await supabaseClient
+.from('square_workers')
+.select('*')
+.order('id', { ascending: true });
+if (!wErr && wRows) {
+workersData = {};
+wRows.forEach(row => {
+if (!workersData[row.square_id]) workersData[row.square_id] = [];
+workersData[row.square_id].push({
+dbId: row.id,
+id: row.worker_id,
+addedBy: row.added_by,
+time: row.added_time
+});
+});
+}
+// 2. Загружаем ЧС
+const { data: blRows, error: blErr } = await supabaseClient
+.from('blacklist')
+.select('*')
+.order('id', { ascending: true });
+if (!blErr && blRows) {
+blacklistData = blRows.map(row => ({
+dbId: row.id,
+id: row.worker_id,
+date: row.date,
+reason: row.reason,
+addedBy: row.added_by,
+removedBy: row.removed_by
+}));
+}
+updateAllSquaresUI();
+renderBlacklist();
+if (currentSquareId) renderWorkersList();
+document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+}
+function subscribeToRealtime() {
+supabaseClient
+.channel('warehouse-changes')
+.on('postgres_changes', { event: '', schema: 'public', table: 'square_workers' }, () => {
+loadAllDataFromDB();
+})
+.on('postgres_changes', { event: '', schema: 'public', table: 'blacklist' }, () => {
+loadAllDataFromDB();
+})
+.subscribe();
+}
+// --- ИНТЕРФЕЙС ОПЕРАТОРА ---
+function initOperatorUI() {
+const input = document.getElementById('operatorIdInput');
+const confirmBtn = document.getElementById('confirmOpBtn');
+const changeBtn = document.getElementById('changeOpBtn');
+const badge = document.getElementById('opStatusBadge');
+input.value = currentOperatorId;
+if (isOperatorConfirmed && currentOperatorId) {
+input.disabled = true;
+input.style.backgroundColor = '#f1f5f9';
+confirmBtn.style.display = 'none';
+changeBtn.style.display = 'inline-block';
+badge.style.display = 'inline-block';
+badge.innerHTML = isAdmin() ? '✅ Подтверждён (👑 Админ)' : '✅ Подтверждён';
+} else {
+input.disabled = false;
+input.style.backgroundColor = '#ffffff';
+confirmBtn.style.display = 'inline-block';
+changeBtn.style.display = 'none';
+badge.style.display = 'none';
+}
+renderBlacklist();
+}
+function confirmOperatorId() {
+const input = document.getElementById('operatorIdInput');
+const val = input.value.trim();
+if (!val) {
+alert('Пожалуйста, введите ваш ID (только цифры) перед подтверждением!');
+input.focus();
+return;
+}
+if (ADMIN_IDS.includes(val)) {
+const password = prompt('Вы вводите ID администратора. Введите пароль:');
+if (password !== ADMIN_PASSWORD) {
+alert('Неверный пароль! Доступ отклонён.');
+input.focus();
+return;
+}
+}
+currentOperatorId = val;
+isOperatorConfirmed = true;
+localStorage.setItem('warehouseOperatorId', currentOperatorId);
+initOperatorUI();
+}
+function unlockOperatorId() {
+isOperatorConfirmed = false;
+initOperatorUI();
+document.getElementById('operatorIdInput').focus();
+}
+function checkOperator() {
+if (!isOperatorConfirmed || !currentOperatorId) {
+alert('Сначала введите и подтвердите ваш ID в верхней части экрана!');
+document.getElementById('operatorIdInput').focus();
+return false;
+}
+return true;
+}
+// --- ОТРИСОВКА БЛОКОВ ---
+function createBlock1() {
+const block = document.createElement('div');
+block.id = 'block-1';
+block.className = 'block-content active';
+const stats = document.createElement('div');
+stats.className = 'block-stats';
+stats.id = 'stats-block-1';
+stats.textContent = 'Всего на Блоке 1: 0 чел.';
+block.appendChild(stats);
+const grid = document.createElement('div');
+grid.className = 'groups-grid';
+for (let sort = 1; sort <= 12; sort++) {
+const card = document.createElement('div');
+card.className = 'group-card';
+const title = document.createElement('div');
+title.className = 'group-title';
+title.innerHTML = <span>Сорт ${sort}</span><span class="sort-total" id="sort-total-${sort}">0 чел.</span>;
+card.appendChild(title);
+const wrap = document.createElement('div');
+wrap.className = 'squares-wrap';
+for (let j = 1; j <= 7; j++) {
+const sqId = String(sort * 100 + j);
+const sq = document.createElement('div');
+sq.className = 'sort-square';
+sq.id = sq-${sqId};
+sq.onclick = () => openWorkerModal(sqId, sort);
+sq.innerHTML = <span class="sq-num">${sqId}</span><span class="sq-count" id="count-${sqId}">0 / ${MAX_WORKERS}</span>;
+wrap.appendChild(sq);
+}
+card.appendChild(wrap);
+grid.appendChild(card);
+}
+block.appendChild(grid);
+return block;
+}
+function createPresortBlock(blockNumber) {
+const block = document.createElement('div');
+block.id = block-${blockNumber};
+block.className = 'block-content';
+const stats = document.createElement('div');
+stats.className = 'block-stats';
+stats.id = stats-block-${blockNumber};
+stats.textContent = Всего на Блоке ${blockNumber}: 0 чел.;
+block.appendChild(stats);
+const grid = document.createElement('div');
+grid.className = 'presort-grid';
+for (let i = 1; i <= 10; i++) {
+const sqId = b${blockNumber}-${i};
+const sq = document.createElement('div');
+sq.className = 'presort-square';
+sq.id = sq-${sqId};
+sq.innerHTML = <span>Квадрат ${i}</span> <span class="presort-sub">Предсортировка (Блок ${blockNumber})</span> <span class="sq-count" id="count-${sqId}" style="margin-top: 6px; font-weight: bold;">0 / ${MAX_WORKERS}</span>;
+sq.onclick = () => openWorkerModal(sqId, Блок ${blockNumber} — Предсортировка (Квадрат ${i}));
+grid.appendChild(sq);
+}
+block.appendChild(grid);
+return block;
+}
+container.appendChild(createBlock1());
+for (let b = 2; b <= 6; b++) {
+container.appendChild(createPresortBlock(b));
+}
+function openTab(tabId, btnElement) {
+document.querySelectorAll('.block-content').forEach(b => b.classList.remove('active'));
+document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+document.getElementById(tabId).classList.add('active');
+btnElement.classList.add('active');
+}
+// --- ЛОГИКА ЧЁРНОГО СПИСКА (ЧЕРЕЗ БАЗУ) ---
+async function addToBlacklist() {
+if (!checkOperator()) return;
+const idInput = document.getElementById('blIdInput');
+const dateInput = document.getElementById('blDateInput');
+const reasonInput = document.getElementById('blReasonInput');
+const empId = idInput.value.trim();
+const date = dateInput.value;
+const reason = reasonInput.value.trim() || 'Без комментария';
+if (!empId) {
+alert('Введите ID сотрудника (цифры)!');
+idInput.focus();
+return;
+}
+const exists = blacklistData.some(item => !item.removedBy && item.id === empId);
+if (exists) {
+alert(Сотрудник с ID "${empId}" уже находится в активном Чёрном списке!);
+return;
+}
+idInput.value = '';
+reasonInput.value = '';
+await supabaseClient.from('blacklist').insert([{
+worker_id: empId,
+date: date,
+reason: reason,
+added_by: currentOperatorId,
+removed_by: null
+}]);
+await loadAllDataFromDB();
+}
+async function removeFromBlacklist(dbId) {
+if (!checkOperator()) return;
+if (!isAdmin()) {
+alert('Удалять из Чёрного списка может только Администратор!');
+return;
+}
+if (confirm('Убрать сотрудника из Чёрного списка? (Запись останется в архиве)')) {
+await supabaseClient
+.from('blacklist')
+.update({ removed_by: currentOperatorId })
+.eq('id', dbId);
+await loadAllDataFromDB();
+}
+}
+function renderBlacklist() {
+const tbody = document.getElementById('blacklistBody');
+tbody.innerHTML = '';
+if (blacklistData.length === 0) {
+tbody.innerHTML = <tr><td colspan="5" class="bl-empty">Чёрный список пока пуст</td></tr>;
+return;
+}
+const adminAccess = isAdmin();
+blacklistData.forEach((item) => {
+const tr = document.createElement('tr');
+const isArchived = Boolean(item.removedBy);
+if (isArchived) tr.className = 'bl-archived';
+let actionHtml = '';
+if (isArchived) {
+actionHtml = <span class="bl-status-badge">Убрал: ${item.removedBy}</span>;
+} else if (adminAccess) {
+actionHtml = <button class="remove-worker" onclick="removeFromBlacklist(${item.dbId})">Убрать из ЧС</button>;
+} else {
+actionHtml = <span class="admin-only-hint">Только админ</span>;
+}
+tr.innerHTML = `
+${item.id}
+${item.date || '—'}
+${item.reason}
+${item.addedBy || '—'}
+${actionHtml}
+`;
+tbody.appendChild(tr);
+});
+}
+// --- ЛОГИКА ЗАПИСИ НА КВАДРАТ (ЧЕРЕЗ БАЗУ) ---
+function openWorkerModal(sqId, titleOrSort) {
+currentSquareId = String(sqId);
+const titleText = typeof titleOrSort === 'number'
+? Сорт ${titleOrSort} — Квадрат ${sqId}
+: titleOrSort;
+document.getElementById('modalTitle').textContent = titleText;
+document.getElementById('workerModal').classList.add('open');
+document.getElementById('workerNameInput').value = '';
+document.getElementById('blAlertBox').classList.remove('show');
+document.getElementById('workerNameInput').focus();
+renderWorkersList();
+}
+function closeModal() {
+document.getElementById('workerModal').classList.remove('open');
+document.getElementById('blAlertBox').classList.remove('show');
+currentSquareId = null;
+}
+function handleEnter(e) {
+if (e.key === 'Enter') addWorker();
+}
+async function addWorker() {
+if (!checkOperator()) return;
+const input = document.getElementById('workerNameInput');
+const alertBox = document.getElementById('blAlertBox');
+const addBtn = document.getElementById('addWorkerBtn');
+const empId = input.value.trim();
+if (!empId || !currentSquareId) return;
+alertBox.classList.remove('show');
+const blacklisted = blacklistData.find(item => !item.removedBy && item.id === empId);
+if (blacklisted) {
+document.getElementById('blAlertText').innerHTML = <strong>⛔ ДОСТУП ЗАПРЕЩЁН!</strong><br> Сотрудник <strong>"${blacklisted.id}"</strong> находится в Чёрном списке.<br> Дата: ${blacklisted.date || '—'} | Добавил: <strong>${blacklisted.addedBy || '—'}</strong><br> Причина: ${blacklisted.reason};
+const unbanBtn = document.getElementById('blUnbanBtn');
+if (isAdmin()) {
+unbanBtn.style.display = 'inline-block';
+unbanBtn.onclick = async function() {
+if (!checkOperator() || !isAdmin()) return;
+await supabaseClient
+.from('blacklist')
+.update({ removed_by: currentOperatorId })
+.eq('id', blacklisted.dbId);
+alertBox.classList.remove('show');
+await loadAllDataFromDB();
+input.focus();
+};
+} else {
+unbanBtn.style.display = 'none';
+}
+alertBox.classList.add('show');
+return;
+}
+const currentList = workersData[currentSquareId] || [];
+if (currentList.length >= MAX_WORKERS) {
+alert(Максимум ${MAX_WORKERS} человек на один квадрат!);
+return;
+}
+const now = new Date();
+const timeStr = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+addBtn.disabled = true;
+input.value = '';
+await supabaseClient.from('square_workers').insert([{
+square_id: currentSquareId,
+worker_id: empId,
+added_by: currentOperatorId,
+added_time: timeStr
+}]);
+await loadAllDataFromDB();
+addBtn.disabled = false;
+input.focus();
+}
+async function removeWorker(dbId) {
+if (!checkOperator()) return;
+await supabaseClient.from('square_workers').delete().eq('id', dbId);
+await loadAllDataFromDB();
+}
+function renderWorkersList() {
+const list = document.getElementById('workersList');
+const addBtn = document.getElementById('addWorkerBtn');
+const workers = workersData[currentSquareId] || [];
+list.innerHTML = '';
+workers.forEach((worker, idx) => {
+let details = [];
+if (worker.time) details.push(worker.time);
+if (worker.addedBy) details.push(добавил: ${worker.addedBy});
+const detailsHtml = details.length > 0 ?  <small style="color:#64748b;">(${details.join(', ')})</small> : '';
+const li = document.createElement('li');
+li.className = 'worker-item';
+li.innerHTML = <span><strong>${idx + 1}.</strong> ${worker.id}${detailsHtml}</span> <button class="remove-worker" onclick="removeWorker(${worker.dbId})">Удалить</button>;
+list.appendChild(li);
+});
+addBtn.disabled = workers.length >= MAX_WORKERS;
+}
+function updateSquareUI(sqId) {
+const sq = document.getElementById(sq-${sqId});
+const countSpan = document.getElementById(count-${sqId});
+if (!sq || !countSpan) return;
+const count = (workersData[String(sqId)] || []).length;
+countSpan.textContent = ${count} / ${MAX_WORKERS};
+sq.classList.remove('has-workers', 'full-workers');
+if (count >= MAX_WORKERS) {
+sq.classList.add('full-workers');
+} else if (count > 0) {
+sq.classList.add('has-workers');
+}
+}
+function updateTotalsUI() {
+let block1Total = 0;
+for (let sort = 1; sort <= 12; sort++) {
+let sortTotal = 0;
+for (let j = 1; j <= 7; j++) {
+sortTotal += (workersData[String(sort * 100 + j)] || []).length;
+}
+block1Total += sortTotal;
+const sortBadge = document.getElementById(sort-total-${sort});
+if (sortBadge) sortBadge.textContent = ${sortTotal} чел.;
+}
+const b1Stats = document.getElementById('stats-block-1');
+const b1Tab = document.getElementById('tab-btn-1');
+if (b1Stats) b1Stats.textContent = Всего на Блоке 1: ${block1Total} чел.;
+if (b1Tab) b1Tab.textContent = Блок 1 (${block1Total});
+for (let b = 2; b <= 6; b++) {
+let blockTotal = 0;
+for (let i = 1; i <= 10; i++) {
+blockTotal += (workersData[b${b}-${i}] || []).length;
+}
+const bStats = document.getElementById(stats-block-${b});
+const bTab = document.getElementById(tab-btn-${b});
+if (bStats) bStats.textContent = Всего на Блоке ${b}: ${blockTotal} чел.;
+if (bTab) bTab.textContent = Блок ${b} (${blockTotal});
+}
+}
+function updateAllSquaresUI() {
+for (let sort = 1; sort <= 12; sort++) {
+for (let j = 1; j <= 7; j++) {
+updateSquareUI(sort * 100 + j);
+}
+}
+for (let b = 2; b <= 6; b++) {
+for (let i = 1; i <= 10; i++) {
+updateSquareUI(b${b}-${i});
+}
+}
+updateTotalsUI();
+}
+// Запуск при открытии страницы
+initOperatorUI();
+checkAuth();
+
+
+
