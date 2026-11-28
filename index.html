@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Распределение сотрудников</title>
-    <script src="https://jsdelivr.net"></script>
+     <script src="https://jsdelivr.net"></script>
+    <script>if (!window.supabase) document.write('<script src="https://unpkg.com"><\/script>');</script>
     <style>
         * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         body { margin: 0; padding: 20px; background: #f8fafc; color: #1e293b; }
@@ -144,14 +145,33 @@
     </div>
 </div>
 <script>
-    // 1. ВСТАВЬТЕ ВАШИ КЛЮЧИ ИЗ SUPABASE:
-    const SUPABASE_URL = 'https://szqipeltxckcpsbdcokl.supabase.co';
+     // 1. ВАШИ КЛЮЧИ ИЗ SUPABASE:
+    const SUPABASE_URL = 'https://supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_U9KT5xOgSW-rmoOeQlnmPQ_snug2APT';
 
     const SHARED_AUTH_EMAIL = 'staff@sklad.local';
     const MAX_WORKERS = 10;
     const ADMIN_IDS = ['1131523', '123063', '299861'];
     const ADMIN_PASSWORD = '780899';
+
+    const opInput = document.createElement('input');
+    opInput.type = 'text'; opInput.inputMode = 'numeric'; opInput.id = 'operatorIdInput'; opInput.placeholder = 'Только цифры...';
+    opInput.oninput = function() { onlyDigits(this); };
+    opInput.onkeypress = function(e) { if (e.key === 'Enter') confirmOperatorId(); };
+    document.getElementById('opInputHolder').appendChild(opInput);
+
+    const container = document.createElement('div');
+    container.id = 'blocks-container';
+    document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
+
+    let supabaseClient = null;
+    try {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    } catch (e) {
+        alert('Библиотека Supabase не загрузилась. Проверьте интернет или VPN: ' + e.message);
+    }
+
+    let workersData = {};
 
     // Создаём поле ID и контейнер блоков динамически
     const opInput = document.createElement('input');
