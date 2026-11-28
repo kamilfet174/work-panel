@@ -4,8 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Распределение сотрудников</title>
-    <script src="https://jsdelivr.net"></script>
-    <script>if (!window.supabase) document.write('<script src="https://unpkg.com"><\/script>');</script>
     <style>
         * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
         body { margin: 0; padding: 20px; background: #f8fafc; color: #1e293b; }
@@ -155,13 +153,7 @@
     container.id = 'blocks-container';
     document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
 
-    let supabaseClient = null;
-    try {
-        if (window.supabase) {
-            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        }
-    } catch (e) { console.error(e); }
-
+    let accessToken = localStorage.getItem('sb_access_token') || '';
     let workersData = {};
     let blacklistData = [];
     let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
@@ -171,29 +163,36 @@
     function onlyDigits(el) { el.value = el.value.replace(/\D/g, ''); }
     function isAdmin() { return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId); }
     document.getElementById('blDateInput').valueAsDate = new Date();
-    async function checkAuth() {
-        if (!supabaseClient) return;
-        try {
-            const { data: { session } } = await supabaseClient.auth.getSession();
-            if (session) {
-                document.getElementById('authOverlay').style.display = 'none';
-                await loadAllDataFromDB();
-                subscribeToRealtime();
-            }
-        } catch (e) { console.error(e); }
+
+    async function sbFetch(path, options = {}) {
+        const headers = {
+            'apikey': SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json',
+            ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {}),
+            ...(options.headers || {})
+        };
+        const res = await fetch(`${SUPABASE_URL}${path}`, { ...options, headers });
+        if (res.status === 401) {
+            handleLogout();
+            throw new Error('Сессия истекла');
+        }
+        const text = await res.text();
+        return text ? JSON.parse(text) : null;
     }
 
+    async function checkAuth() {
+        if (accessToken) {
+            document.getElementById('authOverlay').style.display = 'none';
+            await loadAllDataFromDB();
+            setInterval(loadAllDataFromDB, 5000);
+        }
+    }
     async function handleSiteLogin() {
         const password = document.getElementById('sitePasswordInput').value.trim();
         const errBox = document.getElementById('authError');
         const btn = document.getElementById('loginBtn');
         errBox.style.display = 'none';
 
-        if (!supabaseClient) {
-            errBox.textContent = 'Библиотека базы не загрузилась. Обновите страницу или отключите VPN.';
-            errBox.style.display = 'block';
-            return;
-        }
         if (!password) {
             errBox.textContent = 'Введите пароль!';
             errBox.style.display = 'block';
@@ -203,31 +202,39 @@
         btn.disabled = true;
         btn.textContent = 'Проверка...';
         try {
-            const { data, error } = await supabaseClient.auth.signInWithPassword({
-                email: SHARED_AUTH_EMAIL,
-                password: password
+            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ email: SHARED_AUTH_EMAIL, password: password })
             });
+            const data = await res.json();
             btn.disabled = false;
             btn.textContent = 'Войти';
 
-            if (error) {
-                errBox.textContent = 'Ошибка входа: ' + error.message;
+            if (!res.ok || !data.access_token) {
+                errBox.textContent = 'Ошибка входа: ' + (data.error_description || data.msg || 'Неверный пароль');
                 errBox.style.display = 'block';
-            } else if (data && data.session) {
+            } else {
+                accessToken = data.access_token;
+                localStorage.setItem('sb_access_token', accessToken);
                 document.getElementById('authOverlay').style.display = 'none';
                 await loadAllDataFromDB();
-                subscribeToRealtime();
+                setInterval(loadAllDataFromDB, 5000);
             }
         } catch (e) {
             btn.disabled = false;
             btn.textContent = 'Войти';
-            errBox.textContent = 'Ошибка сети: ' + e.message;
+            errBox.textContent = 'Нет связи с сервером базы: ' + e.message;
             errBox.style.display = 'block';
         }
     }
 
-    async function handleLogout() {
-        if (supabaseClient) await supabaseClient.auth.signOut();
+    function handleLogout() {
+        accessToken = '';
+        localStorage.removeItem('sb_access_token');
         location.reload();
     }
 
@@ -272,35 +279,29 @@
     }
 
     async function loadAllDataFromDB() {
-        if (!supabaseClient) return;
-        document.getElementById('syncStatus').textContent = '🟡 Загрузка...';
+        if (!accessToken) return;
+        try {
+            const wRows = await sbFetch('/rest/v1/square_workers?select=*&order=id.asc');
+            if (Array.isArray(wRows)) {
+                workersData = {};
+                wRows.forEach(r => {
+                    if (!workersData[r.square_id]) workersData[r.square_id] = [];
+                    workersData[r.square_id].push({ dbId: r.id, id: r.worker_id, addedBy: r.added_by, time: r.added_time });
+                });
+            }
 
-        const { data: wRows } = await supabaseClient.from('square_workers').select('*').order('id', { ascending: true });
-        if (wRows) {
-            workersData = {};
-            wRows.forEach(r => {
-                if (!workersData[r.square_id]) workersData[r.square_id] = [];
-                workersData[r.square_id].push({ dbId: r.id, id: r.worker_id, addedBy: r.added_by, time: r.added_time });
-            });
+            const blRows = await sbFetch('/rest/v1/blacklist?select=*&order=id.asc');
+            if (Array.isArray(blRows)) {
+                blacklistData = blRows.map(r => ({ dbId: r.id, id: r.worker_id, date: r.date, reason: r.reason, addedBy: r.added_by, removedBy: r.removed_by }));
+            }
+
+            updateAllSquaresUI();
+            renderBlacklist();
+            if (currentSquareId) renderWorkersList();
+            document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+        } catch (e) {
+            document.getElementById('syncStatus').textContent = '🔴 Ошибка связи';
         }
-
-        const { data: blRows } = await supabaseClient.from('blacklist').select('*').order('id', { ascending: true });
-        if (blRows) {
-            blacklistData = blRows.map(r => ({ dbId: r.id, id: r.worker_id, date: r.date, reason: r.reason, addedBy: r.added_by, removedBy: r.removed_by }));
-        }
-
-        updateAllSquaresUI();
-        renderBlacklist();
-        if (currentSquareId) renderWorkersList();
-        document.getElementById('syncStatus').textContent = '🟢 Онлайн';
-    }
-
-    function subscribeToRealtime() {
-        if (!supabaseClient) return;
-        supabaseClient.channel('warehouse-changes')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'square_workers' }, loadAllDataFromDB)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'blacklist' }, loadAllDataFromDB)
-            .subscribe();
     }
 
     function createBlock1() {
@@ -360,14 +361,14 @@
         if (blacklistData.some(i => !i.removedBy && i.id === empId)) { alert('Сотрудник уже в ЧС!'); return; }
 
         document.getElementById('blIdInput').value = ''; document.getElementById('blReasonInput').value = '';
-        await supabaseClient.from('blacklist').insert([{ worker_id: empId, date: date, reason: reason, added_by: currentOperatorId, removed_by: null }]);
+        await sbFetch('/rest/v1/blacklist', { method: 'POST', body: JSON.stringify({ worker_id: empId, date: date, reason: reason, added_by: currentOperatorId, removed_by: null }) });
         await loadAllDataFromDB();
     }
 
     async function removeFromBlacklist(dbId) {
         if (!checkOperator() || !isAdmin()) { alert('Только Администратор может убирать из ЧС!'); return; }
         if (confirm('Убрать сотрудника из ЧС?')) {
-            await supabaseClient.from('blacklist').update({ removed_by: currentOperatorId }).eq('id', dbId);
+            await sbFetch(`/rest/v1/blacklist?id=eq.${dbId}`, { method: 'PATCH', body: JSON.stringify({ removed_by: currentOperatorId }) });
             await loadAllDataFromDB();
         }
     }
@@ -377,7 +378,7 @@
         if (blacklistData.length === 0) { tbody.innerHTML = `<tr><td colspan="5" class="bl-empty">Чёрный список пуст</td></tr>`; return; }
         const adminAccess = isAdmin();
 
-               blacklistData.forEach(item => {
+        blacklistData.forEach(item => {
             const tr = document.createElement('tr');
             if (item.removedBy) tr.className = 'bl-archived';
             let actionHtml = item.removedBy ? `<span class="bl-status-badge">Убрал: ${item.removedBy}</span>`
@@ -415,7 +416,7 @@
             if (isAdmin()) {
                 unbanBtn.style.display = 'inline-block';
                 unbanBtn.onclick = async function() {
-                    await supabaseClient.from('blacklist').update({ removed_by: currentOperatorId }).eq('id', blacklisted.dbId);
+                    await sbFetch(`/rest/v1/blacklist?id=eq.${blacklisted.dbId}`, { method: 'PATCH', body: JSON.stringify({ removed_by: currentOperatorId }) });
                     alertBox.classList.remove('show'); await loadAllDataFromDB(); input.focus();
                 };
             } else { unbanBtn.style.display = 'none'; }
@@ -426,13 +427,13 @@
 
         const timeStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         addBtn.disabled = true; input.value = '';
-        await supabaseClient.from('square_workers').insert([{ square_id: currentSquareId, worker_id: empId, added_by: currentOperatorId, added_time: timeStr }]);
+        await sbFetch('/rest/v1/square_workers', { method: 'POST', body: JSON.stringify({ square_id: currentSquareId, worker_id: empId, added_by: currentOperatorId, added_time: timeStr }) });
         await loadAllDataFromDB();
         addBtn.disabled = false; input.focus();
     }
     async function removeWorker(dbId) {
         if (!checkOperator()) return;
-        await supabaseClient.from('square_workers').delete().eq('id', dbId);
+        await sbFetch(`/rest/v1/square_workers?id=eq.${dbId}`, { method: 'DELETE' });
         await loadAllDataFromDB();
     }
 
