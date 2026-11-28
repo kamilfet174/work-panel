@@ -136,9 +136,7 @@
 </div>
 
 <script>
-    const SUPABASE_URL = 'https://supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_U9KT5xOgSW-rmoOeQlnmPQ_snug2APT';
-    const SHARED_AUTH_EMAIL = 'staff@sklad.local';
+    const GOOGLE_SCRIPT_URL = 'https://google.com';
     const MAX_WORKERS = 10;
     const ADMIN_IDS = ['1131523', '123063', '299861'];
     const ADMIN_PASSWORD = '780899';
@@ -153,7 +151,7 @@
     container.id = 'blocks-container';
     document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
 
-    let accessToken = localStorage.getItem('sb_access_token') || '';
+    let sitePassword = localStorage.getItem('warehouseSitePwd') || '';
     let workersData = {};
     let blacklistData = [];
     let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
@@ -163,37 +161,21 @@
     function onlyDigits(el) { el.value = el.value.replace(/\D/g, ''); }
     function isAdmin() { return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId); }
     document.getElementById('blDateInput').valueAsDate = new Date();
-
-    async function sbFetch(path, options = {}) {
-        const headers = {
-            'apikey': SUPABASE_ANON_KEY,
-            'Content-Type': 'application/json',
-            ...(accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {}),
-            ...(options.headers || {})
-        };
-        const res = await fetch(`${SUPABASE_URL}${path}`, { ...options, headers });
-        if (res.status === 401) {
-            handleLogout();
-            throw new Error('Сессия истекла');
-        }
-        const text = await res.text();
-        return text ? JSON.parse(text) : null;
-    }
-
     async function checkAuth() {
-        if (accessToken) {
+        if (sitePassword) {
             document.getElementById('authOverlay').style.display = 'none';
             await loadAllDataFromDB();
             setInterval(loadAllDataFromDB, 5000);
         }
     }
+
     async function handleSiteLogin() {
-        const password = document.getElementById('sitePasswordInput').value.trim();
+        const pwd = document.getElementById('sitePasswordInput').value.trim();
         const errBox = document.getElementById('authError');
         const btn = document.getElementById('loginBtn');
         errBox.style.display = 'none';
 
-        if (!password) {
+        if (!pwd) {
             errBox.textContent = 'Введите пароль!';
             errBox.style.display = 'block';
             return;
@@ -202,39 +184,32 @@
         btn.disabled = true;
         btn.textContent = 'Проверка...';
         try {
-            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-                method: 'POST',
-                headers: {
-                    'apikey': SUPABASE_ANON_KEY,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ email: SHARED_AUTH_EMAIL, password: password })
-            });
+            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(pwd)}`);
             const data = await res.json();
             btn.disabled = false;
             btn.textContent = 'Войти';
 
-            if (!res.ok || !data.access_token) {
-                errBox.textContent = 'Ошибка входа: ' + (data.error_description || data.msg || 'Неверный пароль');
+            if (data.error) {
+                errBox.textContent = data.error;
                 errBox.style.display = 'block';
-            } else {
-                accessToken = data.access_token;
-                localStorage.setItem('sb_access_token', accessToken);
+            } else if (data.ok) {
+                sitePassword = pwd;
+                localStorage.setItem('warehouseSitePwd', sitePassword);
                 document.getElementById('authOverlay').style.display = 'none';
-                await loadAllDataFromDB();
+                applyServerData(data);
                 setInterval(loadAllDataFromDB, 5000);
             }
         } catch (e) {
             btn.disabled = false;
             btn.textContent = 'Войти';
-            errBox.textContent = 'Нет связи с сервером базы: ' + e.message;
+            errBox.textContent = 'Ошибка соединения: ' + e.message;
             errBox.style.display = 'block';
         }
     }
 
     function handleLogout() {
-        accessToken = '';
-        localStorage.removeItem('sb_access_token');
+        sitePassword = '';
+        localStorage.removeItem('warehouseSitePwd');
         location.reload();
     }
 
@@ -278,30 +253,44 @@
         return true;
     }
 
+    function applyServerData(data) {
+        if (Array.isArray(data.workers)) {
+            workersData = {};
+            data.workers.forEach(r => {
+                if (!workersData[r.square_id]) workersData[r.square_id] = [];
+                workersData[r.square_id].push({ dbId: r.id, id: r.worker_id, addedBy: r.added_by, time: r.added_time });
+            });
+        }
+        if (Array.isArray(data.blacklist)) {
+            blacklistData = data.blacklist.map(r => ({ dbId: r.id, id: r.worker_id, date: r.date, reason: r.reason, addedBy: r.added_by, removedBy: r.removed_by }));
+        }
+        updateAllSquaresUI();
+        renderBlacklist();
+        if (currentSquareId) renderWorkersList();
+        document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+    }
+
     async function loadAllDataFromDB() {
-        if (!accessToken) return;
+        if (!sitePassword) return;
         try {
-            const wRows = await sbFetch('/rest/v1/square_workers?select=*&order=id.asc');
-            if (Array.isArray(wRows)) {
-                workersData = {};
-                wRows.forEach(r => {
-                    if (!workersData[r.square_id]) workersData[r.square_id] = [];
-                    workersData[r.square_id].push({ dbId: r.id, id: r.worker_id, addedBy: r.added_by, time: r.added_time });
-                });
+            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(sitePassword)}`);
+            const data = await res.json();
+            if (data.error) {
+                handleLogout();
+                return;
             }
-
-            const blRows = await sbFetch('/rest/v1/blacklist?select=*&order=id.asc');
-            if (Array.isArray(blRows)) {
-                blacklistData = blRows.map(r => ({ dbId: r.id, id: r.worker_id, date: r.date, reason: r.reason, addedBy: r.added_by, removedBy: r.removed_by }));
-            }
-
-            updateAllSquaresUI();
-            renderBlacklist();
-            if (currentSquareId) renderWorkersList();
-            document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+            applyServerData(data);
         } catch (e) {
             document.getElementById('syncStatus').textContent = '🔴 Ошибка связи';
         }
+    }
+
+    async function sendPostAction(payload) {
+        await fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ pwd: sitePassword, ...payload })
+        });
     }
 
     function createBlock1() {
@@ -351,7 +340,6 @@
         document.getElementById(tabId).classList.add('active');
         btn.classList.add('active');
     }
-
     async function addToBlacklist() {
         if (!checkOperator()) return;
         const empId = document.getElementById('blIdInput').value.trim();
@@ -361,14 +349,14 @@
         if (blacklistData.some(i => !i.removedBy && i.id === empId)) { alert('Сотрудник уже в ЧС!'); return; }
 
         document.getElementById('blIdInput').value = ''; document.getElementById('blReasonInput').value = '';
-        await sbFetch('/rest/v1/blacklist', { method: 'POST', body: JSON.stringify({ worker_id: empId, date: date, reason: reason, added_by: currentOperatorId, removed_by: null }) });
+        await sendPostAction({ action: 'addBlacklist', worker_id: empId, date: date, reason: reason, added_by: currentOperatorId });
         await loadAllDataFromDB();
     }
 
     async function removeFromBlacklist(dbId) {
         if (!checkOperator() || !isAdmin()) { alert('Только Администратор может убирать из ЧС!'); return; }
         if (confirm('Убрать сотрудника из ЧС?')) {
-            await sbFetch(`/rest/v1/blacklist?id=eq.${dbId}`, { method: 'PATCH', body: JSON.stringify({ removed_by: currentOperatorId }) });
+            await sendPostAction({ action: 'removeBlacklist', dbId: dbId, removed_by: currentOperatorId });
             await loadAllDataFromDB();
         }
     }
@@ -416,7 +404,7 @@
             if (isAdmin()) {
                 unbanBtn.style.display = 'inline-block';
                 unbanBtn.onclick = async function() {
-                    await sbFetch(`/rest/v1/blacklist?id=eq.${blacklisted.dbId}`, { method: 'PATCH', body: JSON.stringify({ removed_by: currentOperatorId }) });
+                    await sendPostAction({ action: 'removeBlacklist', dbId: blacklisted.dbId, removed_by: currentOperatorId });
                     alertBox.classList.remove('show'); await loadAllDataFromDB(); input.focus();
                 };
             } else { unbanBtn.style.display = 'none'; }
@@ -427,13 +415,14 @@
 
         const timeStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         addBtn.disabled = true; input.value = '';
-        await sbFetch('/rest/v1/square_workers', { method: 'POST', body: JSON.stringify({ square_id: currentSquareId, worker_id: empId, added_by: currentOperatorId, added_time: timeStr }) });
+        await sendPostAction({ action: 'addWorker', square_id: currentSquareId, worker_id: empId, added_by: currentOperatorId, added_time: timeStr });
         await loadAllDataFromDB();
         addBtn.disabled = false; input.focus();
     }
+
     async function removeWorker(dbId) {
         if (!checkOperator()) return;
-        await sbFetch(`/rest/v1/square_workers?id=eq.${dbId}`, { method: 'DELETE' });
+        await sendPostAction({ action: 'removeWorker', dbId: dbId });
         await loadAllDataFromDB();
     }
 
