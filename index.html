@@ -218,8 +218,8 @@
         } catch (e) { console.error(e); }
     }
 
-    async function handleSiteLogin() {
-        if (!supabaseClient) { alert('Не указаны ключи Supabase в коде!'); return; }
+       async function handleSiteLogin() {
+        if (!supabaseClient) { alert('Нет подключения к Supabase!'); return; }
         const password = document.getElementById('sitePasswordInput').value.trim();
         const errBox = document.getElementById('authError');
         const btn = document.getElementById('loginBtn');
@@ -228,14 +228,25 @@
         if (!password) { errBox.textContent = 'Введите пароль!'; errBox.style.display = 'block'; return; }
 
         btn.disabled = true; btn.textContent = 'Проверка...';
-        const { error } = await supabaseClient.auth.signInWithPassword({ email: SHARED_AUTH_EMAIL, password: password });
-        btn.disabled = false; btn.textContent = 'Войти';
+        try {
+            const { data, error } = await supabaseClient.auth.signInWithPassword({
+                email: SHARED_AUTH_EMAIL,
+                password: password
+            });
+            btn.disabled = false; btn.textContent = 'Войти';
 
-        if (error) {
-            errBox.textContent = 'Неверный пароль доступа!';
+            if (error) {
+                errBox.textContent = 'Ошибка Supabase: ' + error.message;
+                errBox.style.display = 'block';
+            } else if (data && data.session) {
+                document.getElementById('authOverlay').style.display = 'none';
+                await loadAllDataFromDB();
+                subscribeToRealtime();
+            }
+        } catch (e) {
+            btn.disabled = false; btn.textContent = 'Войти';
+            errBox.textContent = 'Сбой сети: ' + e.message;
             errBox.style.display = 'block';
-        } else {
-            checkAuth();
         }
     }
 
