@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Распределение сотрудников</title>
-    <!-- Подключаем библиотеку Supabase -->
     <script src="https://jsdelivr.net"></script>
     <style>
         * {
@@ -18,7 +17,7 @@
             color: #1e293b;
         }
 
-        /* Экран авторизации (вход по паролю) */
+        /* Экран общего пароля для входа на сайт */
         #authOverlay {
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
@@ -33,18 +32,19 @@
             padding: 30px;
             border-radius: 12px;
             width: 90%;
-            max-width: 380px;
+            max-width: 360px;
             box-shadow: 0 10px 25px rgba(0,0,0,0.3);
             text-align: center;
         }
         .auth-box h2 { margin-top: 0; color: #0f172a; }
         .auth-box input {
             width: 100%;
-            padding: 10px 12px;
+            padding: 11px 12px;
             margin-bottom: 12px;
             border: 1px solid #cbd5e1;
             border-radius: 6px;
-            font-size: 14px;
+            font-size: 16px;
+            text-align: center;
         }
         .auth-box button {
             width: 100%;
@@ -216,7 +216,6 @@
         .presort-square:hover { border-color: #3b82f6; transform: translateY(-2px); }
         .presort-sub { font-size: 12px; color: #64748b; font-weight: normal; margin-top: 4px; }
 
-        /* Цвета заполненности квадратов */
         .has-workers { background-color: #dbeafe !important; border-color: #3b82f6 !important; }
         .full-workers { background-color: #dcfce7 !important; border-color: #22c55e !important; }
 
@@ -285,18 +284,16 @@
             background: #fee2e2; color: #dc2626; border: none; padding: 4px 10px;
             border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600;
         }
-.remove-worker:hover { background: #fecaca; }
-.bl-alert {
-display: none; background: #fef2f2; border: 1px solid #f87171; color: #991b1b;
+        .remove-worker:hover { background: #fecaca; }
+        .bl-alert {display: none; background: #fef2f2; border: 1px solid #f87171; color: #991b1b;
 padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 13px; line-height: 1.4;
 }
 .bl-alert.show { display: block; }
 
 
 Вход для сотрудников
-Введите рабочий логин и пароль для доступа к базе
-Неверный логин или пароль
-
+Введите общий пароль доступа к системе
+Неверный пароль!
 
 Войти
 
@@ -305,7 +302,7 @@ padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 13px; line-he
 Изменить
 ✅ Подтверждён
 
-🟢 База подключена
+🟢 Онлайн
 Выйти
 
 Блок 1 (0)
@@ -335,12 +332,14 @@ ID сотрудника	Дата	Причина	Кто добавил	Дейст
 const SUPABASE_URL = 'ВАШ_PROJECT_URL_ИЗ_SUPABASE';
 const SUPABASE_ANON_KEY = 'ВАШ_ANON_PUBLIC_KEY_ИЗ_SUPABASE';
 // ==========================================
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Общий аккаунт в Supabase (создайте в Authentication -> Users: staff@sklad.local / 300571)
+const SHARED_AUTH_EMAIL = 'staff@sklad.local';
 const MAX_WORKERS = 10;
-const ADMIN_IDS = ['1131523', '123063', '299861'];
-const ADMIN_PASSWORD = '780899';
+const ADMIN_IDS = ['1131523', '123063', '299861']; // ID администраторов
+const ADMIN_PASSWORD = '780899'; // Пароль администратора
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const container = document.getElementById('blocks-container');
-let workersData = {}; // Формат: { '101': [ { dbId: 1, id: '555', addedBy: '111', time: '14:20' } ] }
+let workersData = {};
 let blacklistData = [];
 let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
 let isOperatorConfirmed = Boolean(currentOperatorId);
@@ -352,7 +351,7 @@ function isAdmin() {
 return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId);
 }
 document.getElementById('blDateInput').valueAsDate = new Date();
-// --- АВТОРИЗАЦИЯ SUPABASE ---
+// --- ОБЩИЙ ВХОД НА САЙТ ПО ПАРОЛЮ "300571" ---
 async function checkAuth() {
 const { data: { session } } = await supabaseClient.auth.getSession();
 if (session) {
@@ -363,19 +362,26 @@ subscribeToRealtime();
 document.getElementById('authOverlay').style.display = 'flex';
 }
 }
-async function handleLogin() {
-const email = document.getElementById('loginEmail').value.trim();
-const password = document.getElementById('loginPassword').value;
+async function handleSiteLogin() {
+const password = document.getElementById('sitePasswordInput').value.trim();
 const errBox = document.getElementById('authError');
 const btn = document.getElementById('loginBtn');
 errBox.style.display = 'none';
+if (!password) {
+errBox.textContent = 'Введите пароль!';
+errBox.style.display = 'block';
+return;
+}
 btn.disabled = true;
-btn.textContent = 'Вход...';
-const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+btn.textContent = 'Проверка...';
+const { error } = await supabaseClient.auth.signInWithPassword({
+email: SHARED_AUTH_EMAIL,
+password: password
+});
 btn.disabled = false;
 btn.textContent = 'Войти';
 if (error) {
-errBox.textContent = 'Ошибка входа: проверьте логин и пароль';
+errBox.textContent = 'Неверный пароль доступа!';
 errBox.style.display = 'block';
 } else {
 checkAuth();
@@ -385,58 +391,7 @@ async function handleLogout() {
 await supabaseClient.auth.signOut();
 location.reload();
 }
-// --- ЗАГРУЗКА И СИНХРОНИЗАЦИЯ БАЗЫ ---
-async function loadAllDataFromDB() {
-document.getElementById('syncStatus').textContent = '🟡 Загрузка...';
-// 1. Загружаем работников
-const { data: wRows, error: wErr } = await supabaseClient
-.from('square_workers')
-.select('*')
-.order('id', { ascending: true });
-if (!wErr && wRows) {
-workersData = {};
-wRows.forEach(row => {
-if (!workersData[row.square_id]) workersData[row.square_id] = [];
-workersData[row.square_id].push({
-dbId: row.id,
-id: row.worker_id,
-addedBy: row.added_by,
-time: row.added_time
-});
-});
-}
-// 2. Загружаем ЧС
-const { data: blRows, error: blErr } = await supabaseClient
-.from('blacklist')
-.select('*')
-.order('id', { ascending: true });
-if (!blErr && blRows) {
-blacklistData = blRows.map(row => ({
-dbId: row.id,
-id: row.worker_id,
-date: row.date,
-reason: row.reason,
-addedBy: row.added_by,
-removedBy: row.removed_by
-}));
-}
-updateAllSquaresUI();
-renderBlacklist();
-if (currentSquareId) renderWorkersList();
-document.getElementById('syncStatus').textContent = '🟢 Онлайн';
-}
-function subscribeToRealtime() {
-supabaseClient
-.channel('warehouse-changes')
-.on('postgres_changes', { event: '', schema: 'public', table: 'square_workers' }, () => {
-loadAllDataFromDB();
-})
-.on('postgres_changes', { event: '', schema: 'public', table: 'blacklist' }, () => {
-loadAllDataFromDB();
-})
-.subscribe();
-}
-// --- ИНТЕРФЕЙС ОПЕРАТОРА ---
+// --- ПОДТВЕРЖДЕНИЕ ID И ПРАВ АДМИНА ("780899") ---
 function initOperatorUI() {
 const input = document.getElementById('operatorIdInput');
 const confirmBtn = document.getElementById('confirmOpBtn');
@@ -467,10 +422,11 @@ alert('Пожалуйста, введите ваш ID (только цифры) 
 input.focus();
 return;
 }
+// Если введён ID из списка админов — запрашиваем админ-пароль 780899
 if (ADMIN_IDS.includes(val)) {
-const password = prompt('Вы вводите ID администратора. Введите пароль:');
+const password = prompt('Вы вводите ID администратора. Введите пароль администратора:');
 if (password !== ADMIN_PASSWORD) {
-alert('Неверный пароль! Доступ отклонён.');
+alert('Неверный пароль администратора! Доступ отклонён.');
 input.focus();
 return;
 }
@@ -492,6 +448,55 @@ document.getElementById('operatorIdInput').focus();
 return false;
 }
 return true;
+}
+// --- ЗАГРУЗКА И СИНХРОНИЗАЦИЯ БАЗЫ ---
+async function loadAllDataFromDB() {
+document.getElementById('syncStatus').textContent = '🟡 Загрузка...';
+const { data: wRows, error: wErr } = await supabaseClient
+.from('square_workers')
+.select('*')
+.order('id', { ascending: true });
+if (!wErr && wRows) {
+workersData = {};
+wRows.forEach(row => {
+if (!workersData[row.square_id]) workersData[row.square_id] = [];
+workersData[row.square_id].push({
+dbId: row.id,
+id: row.worker_id,
+addedBy: row.added_by,
+time: row.added_time
+});
+});
+}
+const { data: blRows, error: blErr } = await supabaseClient
+.from('blacklist')
+.select('*')
+.order('id', { ascending: true });
+if (!blErr && blRows) {
+blacklistData = blRows.map(row => ({
+dbId: row.id,
+id: row.worker_id,
+date: row.date,
+reason: row.reason,
+addedBy: row.added_by,
+removedBy: row.removed_by
+}));
+}
+updateAllSquaresUI();
+renderBlacklist();
+if (currentSquareId) renderWorkersList();
+document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+}
+function subscribeToRealtime() {
+supabaseClient
+.channel('warehouse-changes')
+.on('postgres_changes', { event: '', schema: 'public', table: 'square_workers' }, () => {
+loadAllDataFromDB();
+})
+.on('postgres_changes', { event: '', schema: 'public', table: 'blacklist' }, () => {
+loadAllDataFromDB();
+})
+.subscribe();
 }
 // --- ОТРИСОВКА БЛОКОВ ---
 function createBlock1() {
@@ -562,7 +567,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('activ
 document.getElementById(tabId).classList.add('active');
 btnElement.classList.add('active');
 }
-// --- ЛОГИКА ЧЁРНОГО СПИСКА (ЧЕРЕЗ БАЗУ) ---
+// --- ЛОГИКА ЧЁРНОГО СПИСКА ---
 async function addToBlacklist() {
 if (!checkOperator()) return;
 const idInput = document.getElementById('blIdInput');
@@ -636,7 +641,7 @@ ${actionHtml}
 tbody.appendChild(tr);
 });
 }
-// --- ЛОГИКА ЗАПИСИ НА КВАДРАТ (ЧЕРЕЗ БАЗУ) ---
+// --- ЛОГИКА ЗАПИСИ НА КВАДРАТ ---
 function openWorkerModal(sqId, titleOrSort) {
 currentSquareId = String(sqId);
 const titleText = typeof titleOrSort === 'number'
@@ -783,6 +788,4 @@ updateTotalsUI();
 // Запуск при открытии страницы
 initOperatorUI();
 checkAuth();
-
-
 
