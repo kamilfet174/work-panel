@@ -299,7 +299,11 @@ padding: 12px; border-radius: 8px; margin-bottom: 15px; font-size: 13px; line-he
 
 Ваш ID:
 Подтвердить
+
+
 Изменить
+
+
 ✅ Подтверждён
 
 🟢 Онлайн
@@ -332,13 +336,30 @@ ID сотрудника	Дата	Причина	Кто добавил	Дейст
 const SUPABASE_URL = 'ВАШ_PROJECT_URL_ИЗ_SUPABASE';
 const SUPABASE_ANON_KEY = 'ВАШ_ANON_PUBLIC_KEY_ИЗ_SUPABASE';
 // ==========================================
-// Общий аккаунт в Supabase (создайте в Authentication -> Users: staff@sklad.local / 300571)
 const SHARED_AUTH_EMAIL = 'staff@sklad.local';
 const MAX_WORKERS = 10;
-const ADMIN_IDS = ['1131523', '123063', '299861']; // ID администраторов
-const ADMIN_PASSWORD = '780899'; // Пароль администратора
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const container = document.getElementById('blocks-container');
+const ADMIN_IDS = ['1131523', '123063', '299861'];
+const ADMIN_PASSWORD = '780899';
+// Создаём поле ввода ID и контейнер блоков безопасно через JS
+const opInput = document.createElement('input');
+opInput.type = 'text';
+opInput.inputMode = 'numeric';
+opInput.id = 'operatorIdInput';
+opInput.placeholder = 'Только цифры...';
+opInput.oninput = function() { onlyDigits(this); };
+opInput.onkeypress = function(e) { if (e.key === 'Enter') confirmOperatorId(); };
+document.getElementById('opInputHolder').appendChild(opInput);
+const container = document.createElement('div');
+container.id = 'blocks-container';
+document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
+let supabaseClient = null;
+try {
+if (window.supabase && SUPABASE_URL.startsWith('http')) {
+supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
+} catch (e) {
+console.error('Ошибка инициализации Supabase:', e);
+}
 let workersData = {};
 let blacklistData = [];
 let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
@@ -353,6 +374,13 @@ return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId);
 document.getElementById('blDateInput').valueAsDate = new Date();
 // --- ОБЩИЙ ВХОД НА САЙТ ПО ПАРОЛЮ "300571" ---
 async function checkAuth() {
+if (!supabaseClient) {
+const errBox = document.getElementById('authError');
+errBox.textContent = 'Не указаны SUPABASE_URL и SUPABASE_ANON_KEY в коде!';
+errBox.style.display = 'block';
+return;
+}
+try {
 const { data: { session } } = await supabaseClient.auth.getSession();
 if (session) {
 document.getElementById('authOverlay').style.display = 'none';
@@ -361,8 +389,15 @@ subscribeToRealtime();
 } else {
 document.getElementById('authOverlay').style.display = 'flex';
 }
+} catch (err) {
+document.getElementById('authOverlay').style.display = 'flex';
+}
 }
 async function handleSiteLogin() {
+if (!supabaseClient) {
+alert('Сначала вставьте ключи SUPABASE_URL и SUPABASE_ANON_KEY в код файла!');
+return;
+}
 const password = document.getElementById('sitePasswordInput').value.trim();
 const errBox = document.getElementById('authError');
 const btn = document.getElementById('loginBtn');
@@ -388,7 +423,7 @@ checkAuth();
 }
 }
 async function handleLogout() {
-await supabaseClient.auth.signOut();
+if (supabaseClient) await supabaseClient.auth.signOut();
 location.reload();
 }
 // --- ПОДТВЕРЖДЕНИЕ ID И ПРАВ АДМИНА ("780899") ---
@@ -422,7 +457,6 @@ alert('Пожалуйста, введите ваш ID (только цифры) 
 input.focus();
 return;
 }
-// Если введён ID из списка админов — запрашиваем админ-пароль 780899
 if (ADMIN_IDS.includes(val)) {
 const password = prompt('Вы вводите ID администратора. Введите пароль администратора:');
 if (password !== ADMIN_PASSWORD) {
@@ -451,6 +485,7 @@ return true;
 }
 // --- ЗАГРУЗКА И СИНХРОНИЗАЦИЯ БАЗЫ ---
 async function loadAllDataFromDB() {
+if (!supabaseClient) return;
 document.getElementById('syncStatus').textContent = '🟡 Загрузка...';
 const { data: wRows, error: wErr } = await supabaseClient
 .from('square_workers')
@@ -488,6 +523,7 @@ if (currentSquareId) renderWorkersList();
 document.getElementById('syncStatus').textContent = '🟢 Онлайн';
 }
 function subscribeToRealtime() {
+if (!supabaseClient) return;
 supabaseClient
 .channel('warehouse-changes')
 .on('postgres_changes', { event: '', schema: 'public', table: 'square_workers' }, () => {
@@ -785,7 +821,5 @@ updateSquareUI(b${b}-${i});
 }
 updateTotalsUI();
 }
-// Запуск при открытии страницы
 initOperatorUI();
 checkAuth();
-
