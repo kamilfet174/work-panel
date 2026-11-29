@@ -161,7 +161,7 @@
     function onlyDigits(el) { el.value = el.value.replace(/\D/g, ''); }
     function isAdmin() { return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId); }
     document.getElementById('blDateInput').valueAsDate = new Date();
-    async function checkAuth() {
+      async function checkAuth() {
         if (sitePassword) {
             document.getElementById('authOverlay').style.display = 'none';
             await loadAllDataFromDB();
@@ -184,7 +184,7 @@
         btn.disabled = true;
         btn.textContent = 'Проверка...';
         try {
-            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(pwd)}`);
+            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(pwd)}`, { redirect: 'follow' });
             const data = await res.json();
             btn.disabled = false;
             btn.textContent = 'Войти';
@@ -273,7 +273,7 @@
     async function loadAllDataFromDB() {
         if (!sitePassword) return;
         try {
-            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(sitePassword)}`);
+            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(sitePassword)}`, { redirect: 'follow' });
             const data = await res.json();
             if (data.error) {
                 handleLogout();
@@ -286,11 +286,10 @@
     }
 
     async function sendPostAction(payload) {
-        await fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ pwd: sitePassword, ...payload })
-        });
+        const params = new URLSearchParams({ pwd: sitePassword, ...payload });
+        const res = await fetch(`${GOOGLE_SCRIPT_URL}?${params.toString()}`, { redirect: 'follow' });
+        const data = await res.json();
+        if (data.ok) applyServerData(data);
     }
 
     function createBlock1() {
