@@ -136,7 +136,12 @@
 </div>
 
 <script>
-    const GOOGLE_SCRIPT_URL = 'https://google.com';
+    const GH_OWNER = 'kamilfet174';
+    const GH_REPO = 'work-db';
+    const GH_FILE = 'data.json';
+    const GH_TOKEN = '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';
+
+    const SITE_PASSWORD = '300571';
     const MAX_WORKERS = 10;
     const ADMIN_IDS = ['1131523', '123063', '299861'];
     const ADMIN_PASSWORD = '780899';
@@ -151,9 +156,11 @@
     container.id = 'blocks-container';
     document.getElementById('mainTabs').insertAdjacentElement('afterend', container);
 
-    let sitePassword = localStorage.getItem('warehouseSitePwd') || '';
+    let isSiteLoggedIn = localStorage.getItem('warehouseSiteAuth') === 'true';
     let workersData = {};
     let blacklistData = [];
+    let currentFileSha = null;
+    let isSaving = false;
     let currentOperatorId = localStorage.getItem('warehouseOperatorId') || '';
     let isOperatorConfirmed = Boolean(currentOperatorId);
     let currentSquareId = null;
@@ -161,11 +168,19 @@
     function onlyDigits(el) { el.value = el.value.replace(/\D/g, ''); }
     function isAdmin() { return isOperatorConfirmed && ADMIN_IDS.includes(currentOperatorId); }
     document.getElementById('blDateInput').valueAsDate = new Date();
-      async function checkAuth() {
-        if (sitePassword) {
+    function utf8ToB64(str) {
+        return btoa(unescape(encodeURIComponent(str)));
+    }
+
+    function b64ToUtf8(str) {
+        return decodeURIComponent(escape(atob(str)));
+    }
+
+    async function checkAuth() {
+        if (isSiteLoggedIn) {
             document.getElementById('authOverlay').style.display = 'none';
             await loadAllDataFromDB();
-            setInterval(loadAllDataFromDB, 5000);
+            setInterval(() => { if (!isSaving) loadAllDataFromDB(); }, 5000);
         }
     }
 
@@ -175,41 +190,31 @@
         const btn = document.getElementById('loginBtn');
         errBox.style.display = 'none';
 
-        if (!pwd) {
-            errBox.textContent = 'Введите пароль!';
+        if (pwd !== SITE_PASSWORD) {
+            errBox.textContent = 'Неверный пароль доступа!';
             errBox.style.display = 'block';
             return;
         }
 
         btn.disabled = true;
-        btn.textContent = 'Проверка...';
+        btn.textContent = 'Подключение...';
         try {
-            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(pwd)}`, { redirect: 'follow' });
-            const data = await res.json();
-            btn.disabled = false;
-            btn.textContent = 'Войти';
-
-            if (data.error) {
-                errBox.textContent = data.error;
-                errBox.style.display = 'block';
-            } else if (data.ok) {
-                sitePassword = pwd;
-                localStorage.setItem('warehouseSitePwd', sitePassword);
-                document.getElementById('authOverlay').style.display = 'none';
-                applyServerData(data);
-                setInterval(loadAllDataFromDB, 5000);
-            }
+            await loadAllDataFromDB(true);
+            isSiteLoggedIn = true;
+            localStorage.setItem('warehouseSiteAuth', 'true');
+            document.getElementById('authOverlay').style.display = 'none';
+            setInterval(() => { if (!isSaving) loadAllDataFromDB(); }, 5000);
         } catch (e) {
-            btn.disabled = false;
-            btn.textContent = 'Войти';
-            errBox.textContent = 'Ошибка соединения: ' + e.message;
+            errBox.textContent = 'Ошибка доступа к репозиторию work-db: ' + e.message;
             errBox.style.display = 'block';
         }
+        btn.disabled = false;
+        btn.textContent = 'Войти';
     }
 
     function handleLogout() {
-        sitePassword = '';
-        localStorage.removeItem('warehouseSitePwd');
+        isSiteLoggedIn = false;
+        localStorage.removeItem('warehouseSiteAuth');
         location.reload();
     }
 
@@ -253,43 +258,78 @@
         return true;
     }
 
-    function applyServerData(data) {
-        if (Array.isArray(data.workers)) {
-            workersData = {};
-            data.workers.forEach(r => {
-                if (!workersData[r.square_id]) workersData[r.square_id] = [];
-                workersData[r.square_id].push({ dbId: r.id, id: r.worker_id, addedBy: r.added_by, time: r.added_time });
-            });
-        }
-        if (Array.isArray(data.blacklist)) {
-            blacklistData = data.blacklist.map(r => ({ dbId: r.id, id: r.worker_id, date: r.date, reason: r.reason, addedBy: r.added_by, removedBy: r.removed_by }));
-        }
-        updateAllSquaresUI();
-        renderBlacklist();
-        if (currentSquareId) renderWorkersList();
-        document.getElementById('syncStatus').textContent = '🟢 Онлайн';
-    }
-
-    async function loadAllDataFromDB() {
-        if (!sitePassword) return;
+    async function loadAllDataFromDB(throwOnErr = false) {
         try {
-            const res = await fetch(`${GOOGLE_SCRIPT_URL}?pwd=${encodeURIComponent(sitePassword)}`, { redirect: 'follow' });
-            const data = await res.json();
-            if (data.error) {
-                handleLogout();
-                return;
+            const url = `https://github.com{GH_OWNER}/${GH_REPO}/contents/${GH_FILE}?t=${Date.now()}`;
+            const res = await fetch(url, {
+                headers: {
+                    'Authorization': `Bearer ${GH_TOKEN}`,
+                    'Accept': 'application/vnd.github+json'
+                }
+            });
+
+            if (res.status === 404) {
+                currentFileSha = null;
+                workersData = {};
+                blacklistData = [];
+            } else if (!res.ok) {
+                const errData = await res.json();
+                throw new Error(errData.message || 'Ошибка GitHub API');
+            } else {
+                const fileObj = await res.json();
+                currentFileSha = fileObj.sha;
+                const parsed = JSON.parse(b64ToUtf8(fileObj.content.replace(/\n/g, '')));
+                workersData = parsed.workersData || {};
+                blacklistData = parsed.blacklistData || [];
             }
-            applyServerData(data);
+
+            updateAllSquaresUI();
+            renderBlacklist();
+            if (currentSquareId) renderWorkersList();
+            document.getElementById('syncStatus').textContent = '🟢 Онлайн';
         } catch (e) {
             document.getElementById('syncStatus').textContent = '🔴 Ошибка связи';
+            if (throwOnErr) throw e;
         }
     }
 
-    async function sendPostAction(payload) {
-        const params = new URLSearchParams({ pwd: sitePassword, ...payload });
-        const res = await fetch(`${GOOGLE_SCRIPT_URL}?${params.toString()}`, { redirect: 'follow' });
-        const data = await res.json();
-        if (data.ok) applyServerData(data);
+    async function saveAllDataToDB() {
+        isSaving = true;
+        document.getElementById('syncStatus').textContent = '🟡 Сохранение...';
+        try {
+            const payload = JSON.stringify({ workersData, blacklistData }, null, 2);
+            const body = {
+                message: `Update by ${currentOperatorId}`,
+                content: utf8ToB64(payload)
+            };
+            if (currentFileSha) body.sha = currentFileSha;
+
+            const res = await fetch(`https://github.com{GH_OWNER}/${GH_REPO}/contents/${GH_FILE}`, {
+                method: 'PUT',
+                headers: {
+                    'Authorization': `Bearer ${GH_TOKEN}`,
+                    'Accept': 'application/vnd.github+json',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(body)
+            });
+
+            if (res.status === 409) {
+                await loadAllDataFromDB();
+                isSaving = false;
+                alert('Данные обновились другим сотрудником, повторите действие!');
+                return;
+            }
+            const data = await res.json();
+            if (data.content && data.content.sha) {
+                currentFileSha = data.content.sha;
+            }
+            document.getElementById('syncStatus').textContent = '🟢 Онлайн';
+        } catch (e) {
+            alert('Ошибка сохранения: ' + e.message);
+        } finally {
+            isSaving = false;
+        }
     }
 
     function createBlock1() {
@@ -348,15 +388,17 @@
         if (blacklistData.some(i => !i.removedBy && i.id === empId)) { alert('Сотрудник уже в ЧС!'); return; }
 
         document.getElementById('blIdInput').value = ''; document.getElementById('blReasonInput').value = '';
-        await sendPostAction({ action: 'addBlacklist', worker_id: empId, date: date, reason: reason, added_by: currentOperatorId });
-        await loadAllDataFromDB();
+        blacklistData.push({ dbId: Date.now(), id: empId, date: date, reason: reason, addedBy: currentOperatorId, removedBy: null });
+        renderBlacklist();
+        await saveAllDataToDB();
     }
 
-    async function removeFromBlacklist(dbId) {
+    async function removeFromBlacklist(idx) {
         if (!checkOperator() || !isAdmin()) { alert('Только Администратор может убирать из ЧС!'); return; }
         if (confirm('Убрать сотрудника из ЧС?')) {
-            await sendPostAction({ action: 'removeBlacklist', dbId: dbId, removed_by: currentOperatorId });
-            await loadAllDataFromDB();
+            blacklistData[idx].removedBy = currentOperatorId;
+            renderBlacklist();
+            await saveAllDataToDB();
         }
     }
 
@@ -365,11 +407,11 @@
         if (blacklistData.length === 0) { tbody.innerHTML = `<tr><td colspan="5" class="bl-empty">Чёрный список пуст</td></tr>`; return; }
         const adminAccess = isAdmin();
 
-        blacklistData.forEach(item => {
+        blacklistData.forEach((item, idx) => {
             const tr = document.createElement('tr');
             if (item.removedBy) tr.className = 'bl-archived';
             let actionHtml = item.removedBy ? `<span class="bl-status-badge">Убрал: ${item.removedBy}</span>`
-                : (adminAccess ? `<button class="remove-worker" onclick="removeFromBlacklist(${item.dbId})">Убрать из ЧС</button>` : `<span class="admin-only-hint">Только админ</span>`);
+                : (adminAccess ? `<button class="remove-worker" onclick="removeFromBlacklist(${idx})">Убрать из ЧС</button>` : `<span class="admin-only-hint">Только админ</span>`);
             tr.innerHTML = `<td><strong>${item.id}</strong></td><td>${item.date || '—'}</td><td>${item.reason}</td><td>${item.addedBy || '—'}</td><td>${actionHtml}</td>`;
             tbody.appendChild(tr);
         });
@@ -396,33 +438,42 @@
         if (!empId || !currentSquareId) return;
         alertBox.classList.remove('show');
 
-        const blacklisted = blacklistData.find(i => !i.removedBy && i.id === empId);
-        if (blacklisted) {
+        const blacklistedIdx = blacklistData.findIndex(i => !i.removedBy && i.id === empId);
+        if (blacklistedIdx !== -1) {
+            const blacklisted = blacklistData[blacklistedIdx];
             document.getElementById('blAlertText').innerHTML = `<strong>⛔ ДОСТУП ЗАПРЕЩЁН!</strong><br>ID <strong>"${blacklisted.id}"</strong> в ЧС.<br>Дата: ${blacklisted.date || '—'} | Добавил: <strong>${blacklisted.addedBy || '—'}</strong><br>Причина: ${blacklisted.reason}`;
             const unbanBtn = document.getElementById('blUnbanBtn');
             if (isAdmin()) {
                 unbanBtn.style.display = 'inline-block';
                 unbanBtn.onclick = async function() {
-                    await sendPostAction({ action: 'removeBlacklist', dbId: blacklisted.dbId, removed_by: currentOperatorId });
-                    alertBox.classList.remove('show'); await loadAllDataFromDB(); input.focus();
+                    blacklistData[blacklistedIdx].removedBy = currentOperatorId;
+                    alertBox.classList.remove('show');
+                    renderBlacklist();
+                    await saveAllDataToDB();
+                    input.focus();
                 };
             } else { unbanBtn.style.display = 'none'; }
             alertBox.classList.add('show'); return;
         }
 
-        if ((workersData[currentSquareId] || []).length >= MAX_WORKERS) { alert(`Максимум ${MAX_WORKERS} человек!`); return; }
+        if (!workersData[currentSquareId]) workersData[currentSquareId] = [];
+        if (workersData[currentSquareId].length >= MAX_WORKERS) { alert(`Максимум ${MAX_WORKERS} человек!`); return; }
 
         const timeStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         addBtn.disabled = true; input.value = '';
-        await sendPostAction({ action: 'addWorker', square_id: currentSquareId, worker_id: empId, added_by: currentOperatorId, added_time: timeStr });
-        await loadAllDataFromDB();
+        workersData[currentSquareId].push({ id: empId, addedBy: currentOperatorId, time: timeStr });
+        updateAllSquaresUI();
+        renderWorkersList();
+        await saveAllDataToDB();
         addBtn.disabled = false; input.focus();
     }
 
-    async function removeWorker(dbId) {
-        if (!checkOperator()) return;
-        await sendPostAction({ action: 'removeWorker', dbId: dbId });
-        await loadAllDataFromDB();
+    async function removeWorker(idx) {
+        if (!checkOperator() || !currentSquareId) return;
+        workersData[currentSquareId].splice(idx, 1);
+        updateAllSquaresUI();
+        renderWorkersList();
+        await saveAllDataToDB();
     }
 
     function renderWorkersList() {
@@ -431,7 +482,7 @@
         list.innerHTML = '';
         workers.forEach((w, idx) => {
             const li = document.createElement('li'); li.className = 'worker-item';
-            li.innerHTML = `<span><strong>${idx + 1}.</strong> ${w.id} <small style="color:#64748b;">(${w.time}, доб: ${w.addedBy})</small></span><button class="remove-worker" onclick="removeWorker(${w.dbId})">Удалить</button>`;
+            li.innerHTML = `<span><strong>${idx + 1}.</strong> ${w.id} <small style="color:#64748b;">(${w.time}, доб: ${w.addedBy})</small></span><button class="remove-worker" onclick="removeWorker(${idx})">Удалить</button>`;
             list.appendChild(li);
         });
         document.getElementById('addWorkerBtn').disabled = workers.length >= MAX_WORKERS;
